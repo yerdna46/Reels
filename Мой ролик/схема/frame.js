@@ -1,100 +1,141 @@
-// Три экспозиции одного ключа. Время таймлайна здесь переключает стили.
-const key = {part:1, hook:"A",block:"B01", word:"пусты", people:1, rounds:0, targets:20}
-const styles = [
- "Sport c5e8fb f9fdff 93b9ce 56829b 25495e 102338 087bb0 f5faff c6deec ed4133 0bb3ce ffcb23 1355b8",
- "Atlas 082035 103750 144862 206182 113148 c9f5ff 54ecd9 0b2a41 20516b ff5856 0bb9d2 ffd34b 2879de",
- "Print f6dda5 fff1c7 dca46d 968466 245350 202f32 ac3423 fff4d9 e5cda2 ce3822 189893 f5ae19 17558a"
-]
-const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join("")
-function frame(t){
- const s=Math.max(0,Math.min(2,Math.floor(t))), tech=s===1, print=s===2
- const [font,...colors]=styles[s].split(" ")
- const [sky,haze,far,mid,pine,ink,accent,snow,shade,red,cyan,yellow,blue]=colors.map(x=>"#"+x)
- const dark=tech?"#061523":ink,white="#fff",edge=tech?"#75dcf5":print?dark:"none"
- let seed=812
- function rand(){seed=seed*16807%2147483647;return seed/2147483647}
- const path=(d,c,stroke="none",w=1)=>'<path d="'+d+'" fill="'+c+'" stroke="'+stroke+'" stroke-width="'+w+'" vector-effect="non-scaling-stroke"/>'
- const line=(d,c,w)=>path(d,"none",c,w)
- const box=(x,y,w,h,c,r=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`
- const dot=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`
- const label=(x,y,z,str,c=ink,a="start",spacing=0)=>`<text x="${x}" y="${y}" font-family="${font}" font-size="${z}" text-anchor="${a}" letter-spacing="${spacing}" fill="${c}">${str}</text>`
- const shape=(d,c)=>path(d,c,edge,tech?2:3)
- function forest(y,size,c){
- return repeat(64,i=>{
- let x=i*23-180,h=size*(.35+.7*rand()),b=y+Math.sin(x*.009)*29
- return `<g transform="translate(${x} ${b}) scale(${h/100})">`+path("M0 -100L-10 -66 -6 -68 -18 -42 -11 -46 -24 -20 -17 -23 -30 0H30L16 -23 23 -20 11 -46 18 -42 6 -68 10 -66Z",c,tech?mid:"none",.9)+path("M0 -99L-10 -66 -5 -70 -18 -42 -10 -46 -24 -20 -17 -23 -30 0 -7 -8 0 -2",haze+"44")+"</g>"
- })
+const svg=document.getElementById("screen")
+const variant=svg.getAttribute("data-hook")
+const {list,end}=schedule(variant,window.wordTimes||{})
+const isA=variant==="A"
+const clamp=x=>Math.min(1,Math.max(0,x))
+const smooth=x=>clamp(x)**2*(3-2*clamp(x))
+const lerp=(a,b,u)=>a+(b-a)*u
+const text=(x,y,size,value,color=navy,align="middle")=>`<text x="${x}" y="${y}" font-family="Sport" font-size="${size}" fill="${color}" text-anchor="${align}">${value}</text>`
+const strip=(y,str,size=58,w=808,x=456)=>rect(x-w/2,y-size-16,w,size+38,navy,9)+text(x,y,size,str,paper)
+const disks=(y,hit)=>rect(164,y-57,590,114,navy,8)+rect(175,y-46,568,92,paper,4)+repeat(5,i=>circle(233+i*113,y,37,navy)+(hit?circle(233+i*113,y,32,paper):''))
+const mags=(y,n=4,k=1,x=459)=>repeat(n,i=>at(x+(i-1.5)*169*k,y,k,stroke("M-54 0H54V20H49V126H58V142H-58V126H-49V20H-54Z",blueInk,5)+stroke("M-49 20H49M-49 125H49M-34 40V105M34 40V105",blueInk,3)+rect(-59,-4,118,10,scarlet)))
+const board=()=>rect(56,262,416,164,navy,8)+rect(56,262,8,164,scarlet)+
+ text(151,350,89,"0",paper)+text(254,348,74,"/",ice)+text(356,350,89,"20",paper)+
+ text(170,383,22,"патронов в 4",paper)+text(170,410,22,"гоночных магазинах",paper)+
+ text(357,383,23,"мишеней",paper)+text(357,410,23,"впереди",paper)
+const dateTag=rect(56,262,304,109,navy,7)+rect(56,262,8,109,scarlet)+text(80,310,45,"19.03.2017",paper,"start")+text(81,352,32,"ХОЛМЕНКОЛЛЕН",ice,"start")
+const profile=drawProfile(0)
+const clock=id=>list.find(s=>s.id===id).time
+const groupId=id=>['kit','empty','question','profile'].includes(id)?'profile':['start','follow','lap'].includes(id)?'ski':['targets','range','stadium','measure'].includes(id)?'field':['down'].includes(id)?'down':'final'
+function camera(c,u){
+ // Кубическая интерполяция Эрмита, общие касательные на стыках.
+ const point=j=>list[c.i+j]&&groupId(list[c.i+j].id)===groupId(c.id)?list[c.i+j]:null
+ const a=point(-1),b=point(1),d=point(2)
+ function value(k){
+ if(!b)return c[k]
+ const dt=b.time-c.time
+ const m=a?(b[k]-a[k])*dt/(b.time-a.time):0,n=d?(d[k]-c[k])*dt/(d.time-c.time):0
+ return lerp(c[k],b[k],smooth(u))+u*(1-u)*((1-u)*m-u*n)
  }
- // Условный профиль. 1 единица внешней группы = метр. Детали рисунка в тысячных долях 1,25 м.
- const world=`<defs>
- <linearGradient id="sky" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${haze}"/></linearGradient>
- <linearGradient id="ice" x2="0" y2="1"><stop stop-color="${snow}"/><stop offset="1" stop-color="${shade}"/></linearGradient>
- <pattern id="mesh" width="9" height="8" patternUnits="userSpaceOnUse"><path d="M0 0L9 8M9 0L0 8" stroke="#741930" opacity=".6"/></pattern>
- <pattern id="grain" width="240" height="240" patternUnits="userSpaceOnUse">${repeat(tech?0:print?1600:390,()=>dot(rand()*240,rand()*240,rand()*1.7,dark))}</pattern>
- <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse"><path d="M80 0H0V80 M35 40h10M40 35v10" opacity=".38" stroke="${ink}" fill="none"/></pattern>
- <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 8L8 0" stroke="${ink}" stroke-width="2"/></pattern></defs>`+
- box(-2000,-900,4600,1680,"url(#sky)")+
- dot(836,366,140,tech?"url(#hatch)":print?"#e35e32":"#fffaf0")+
- path("M-300 440L15 520 230 446 342 462 530 389 641 410 780 462 1120 305 1400 460V810H-300Z",far)+
- path("M-200 580L110 464 231 509 380 520 570 561 880 425 1100 475 1440 380V820H-200Z",mid)+
- forest(599,116,mid)+forest(668,177,pine)+
- box(671,555,560,99,dark)+box(653,541,534,16,snow)+box(665,557,555,8,mid)+
- repeat(17,i=>box(690+i*28,578,20,31,i%4===0?yellow:far))+
- path("M-300 617Q130 552 612 677L1300 575V920H-300Z",shade)+
- path("M-300 720Q210 642 630 703L1340 625V980H-300Z",snow)+
- repeat(5,i=>{let x=570+147*i,y=637-i*10;return line(`M${x} ${y}v147`,mid,3)+path(`M${x} ${y}l-53 -9 -27 6 80 22Z`,red)})+
- box(-2000,896,4600,2600,"url(#ice)")+
- repeat(90,()=>{let x=rand()*1400-200,y=928+rand()*1160;return path(`M${x} ${y}l${rand()*180} -6 -43 6Z`,tech?mid:white)})+
- path("M-200 979H861L1130 1034 88 1057 -200 1042Z",shade)+
- box(-1200,961,2071,32,red,6)+box(-1200,961,2071,32,"url(#mesh)")+
- line("M-200 992H870",dark,4)+
- // Одна фигура на локтях, детали по «Как это выглядело», 01–02.
- shape("M355 752Q478 754 515 820L608 942 790 861 815 901 641 967H548L421 834Z",cyan)+
- path("M490 808L584 936 625 963H557L458 838Z",dark)+
- shape("M-182 929Q20 804 218 738Q314 699 391 751L439 819Q363 919 126 962H-182Z",yellow)+
- path("M-120 926L160 878 288 911 138 963H-120Z","#e49619")+
- path("M284 740L361 716 413 785 386 825 348 791Z",dark)+
- shape("M347 744L378 694Q354 617 405 578Q477 534 534 604L549 665 562 693 546 700 538 738Q533 754 491 747L443 735 415 779Z",dark)+
- path("M367 628Q394 561 471 571L519 600 381 668Z",pine)+
- shape("M368 655L514 592 538 619 379 693Z",white)+
- shape("M395 630L475 578 523 592 538 618 475 622 435 647Z",blue)+
- path("M449 604L480 585 519 596 526 613 475 615Z",red)+
- path("M462 604L487 588 510 595Z",yellow)+
- // Ствол и приклад
- shape("M329 753L464 775 514 751 761 793 759 839 518 802 491 837 457 828 459 802 321 786Z",blue)+
- path("M350 765L443 781 441 788 348 778Z",dark)+
- shape("M487 796L523 801 503 856 474 840Z","#a05029")+
- line("M544 763L1140 845",dark,15)+line("M544 759L1140 841",mid,3)+
- shape("M521 720H580V746H562V772H536V745H521Z",dark)+
- box(518,718,12,34,mid)+box(586,791,76,15,red)+box(683,806,32,12,yellow)+
- shape("M965 817L970 782 962 778 966 761 1003 766 1001 782 990 784 984 823Z",dark)+
- path("M973 769L995 772 994 777 972 774Z",snow)+
- shape("M743 877L755 837 785 827 795 808Q810 799 809 820L803 835 841 815Q863 819 844 840L798 882 780 900Z",dark)+
- line("M749 868L786 888",red,8)+
- shape("M311 729Q350 717 382 775L241 926Q210 966 164 960L89 951Q68 920 111 876Z",dark)+
- shape("M184 820L265 889 204 953Q111 987 105 926L107 874Z",cyan)+
- path("M141 851L203 798 215 807 154 866Z",white)+
- shape("M113 908Q126 873 168 872L375 851 391 917 197 961Q104 980 113 908Z",cyan)+
- path("M194 939L365 892 386 919 198 960 150 959Z",blue)+
- shape("M339 847L389 839 423 814 464 826 489 849 477 882 432 884 385 919 347 925Z",dark)+
- line("M368 850L379 918",red,12)+line("M427 833L467 854M421 847L460 867",mid,3)+
- shape("M467 833L506 841 493 899 453 891Z",dark)+line("M467 834L507 843",red,6)+
- (tech?box(-300,-400,2000,3000,"url(#grid)"):'<g opacity="'+(print?.18:.08)+'">'+box(-300,-400,2000,3000,"url(#grain)")+'</g>')
- const camera={x:.675,y:1.025,ppm:800}
- document.getElementById("screen").innerHTML=`<g transform="translate(540 820) scale(${camera.ppm}) translate(${-camera.x} ${-camera.y})"><g transform="scale(.00125)">${world}</g></g>`+
- box(56,262,print?375:322,153,dark,tech?0:8)+box(56,262,8,153,red)+
- label(85,303,print?21:24,"ПАТРОНЫ / МИШЕНИ",white)+
- label(82,393,87,key.rounds+" / "+key.targets,white)+
- box(56,415,print?375:322,110,tech?dark:snow,3)+
- label(76,462,29,"ХОЛМЕНКОЛЛЕН",tech?white:dark,"start",2)+
- label(76,505,28,"19.03.2017",tech?white:dark,"start",2)+
- line("M488 882L555 1087H788V1133",accent,3)+dot(488,882,8,accent)+
- repeat(4,i=>`<g transform="translate(${107+187*i} 1142)">`+
- path("M8 0H117V26H110V133H120V151H0V133H9V26H2V0Z","none",ink,5)+line("M7 25H112M8 132H112",ink,4)+box(0,-3,120,11,red)+line("M23 45V111M96 45V111",accent,3)+"</g>")+
- label(445,1370,print?46:54,"4 МАГАЗИНА",ink,"middle",5)+
- label(445,1485,print?107:123,"ПУСТЫ",accent,"middle",4)+
- label(445,1545,24,"Профиль условный · магазины увеличены",ink,"middle")
+ return {x:value('x'),y:value('y'),width:value('width')}
 }
-const state={t:0}
-window.__timelines={range:gsap.timeline({paused:true}).to(state,{t:3,duration:3,ease:"none",onUpdate:()=>frame(state.t)})}
+function mapView(cam,body){
+ return group('translate(540 820) scale('+(1080/cam.width)+') translate('+(-cam.x)+' '+(-cam.y)+')',body)
+}
+function star(x,y,r){return repeat(4,i=>group('translate('+x+' '+y+') rotate('+45*i+')',rect(-r,-r*.12,2*r,.24*r,gold)))}
+function podium(id,u){
+ const final=id==="star",result=id==="result"||final
+ if(["mark","timing","intro"].includes(id))return rect(61,702,792,164,navy,12)+rect(101,777,531,18,paper)+(id==="timing"?"":star(756,783,54))+(id==="intro"?mags(960,4,.83):"")
+ return at(455,830,1,
+ rect(-402,-347,804,692,navy,14)+
+ at(0,-267,.74,mags(0,4,1,0).replaceAll(blueInk,ice).replaceAll(scarlet,ice))+
+ text(0,-73,66,"ЧЕТЫРЕ ПУСТЫХ МАГАЗИНА.",paper)+
+ (result?at(-459,12,1,disks(0,true))+text(0,157,83,"ПЯТЬ ИЗ ПЯТИ.",paper):"")+
+ (final?text(-47,282,87,"ЗВЁЗДОЧКА.",paper)+star(255,249,42):""))
+}
+function skiing(t,cam,id,u){
+ const seconds=t-clock("start"), advance=seconds*3.25,body=[]
+ const zoom=smooth((t-clock("follow"))/1.58)
+
+ const center=lerp(1.47,-1.23,zoom)
+ body.push(rect(-40,-80,80,170,"#e9f4fb"))
+ for(let j=-10;j<=10;j++){
+ body.push(stroke("M"+j*1.6+" -60v100","#c4dbe9",2))
+ }
+ body.push(rect(-30,9,60,.29,scarlet))
+ for(let i=0;i<30;i++){
+ const x=(i%6-2.5)*2.46,y=(Math.floor(i/6)-2)*3.45-advance
+ const a=i===14?1:1-smooth(zoom*3)
+ if(a<=0)continue
+ body.push(at(x+.09*Math.sin(t*6+i),y,.012,skier(i,seconds*6+i*.35),a))
+ }
+ let html=mapView({...cam,x:center,y:-advance},body.join(""))
+ if(id==="lap"){
+ const coords=course.slice(0,Math.max(2,Math.ceil(course.length*smooth(u))))
+ html+=rect(66,1042,788,298,navy,10)+at(411,1167,.53,stroke("M"+course.join("L"),"#638298",3)+stroke("M"+coords.join("L"),ice,5)+circle(...coords.at(-1),11,scarlet))+text(92,1096,33,"3 КМ",paper,"start")
+ }
+ return html
+}
+function lowering(v){
+ const f=smooth(v), hip=[lerp(281,180,f),lerp(813,1001,f)],neck=[lerp(356,475,f),lerp(493,855,f)]
+ const arm=[lerp(493,627,f),lerp(660,1023,f)]
+ const limb=(d,col,w)=>stroke('M'+d.join('L'),col,w)
+ return rect(0,0,1080,1920,"#c5e8fb")+stroke('M0 776L250 625 510 690 895 515 1080 581V1050H0Z','none',0,'#83adc5')+
+ repeat(36,j=>at(j*32,913,.65+Math.cos(j*7)*.22,stroke('M0 -300L-44 -139 -26 -151 -88 0H88L26 -151 44 -139Z','none',0,'#31546b')))+
+ rect(0,884,1080,1100,paper)+rect(0,1051,873,31,scarlet)+
+ '<g data-person="kneel">'+limb([[-62,1010],[256,1012],hip],"#0babc6",82)+
+ limb([hip,neck],gold,141)+limb([neck,arm,[740,lerp(675,820,f)]],"#12aac6",62)+
+ circle(neck[0]+64,neck[1]-73,79,navy)+rect(neck[0]-12,neck[1]-110,154,29,paper,7)+
+ limb([[neck[0]+30,neck[1]+35],[749,lerp(666,811,f)]],'#17558a',40)+limb([[736,lerp(663,808,f)],[1070,lerp(750,791,f)]],navy,14)+
+ limb([neck,[lerp(233,341,f),lerp(715,1010,f)],[534,lerp(590,819,f)]],"#0caccb",70)+circle(534,lerp(590,819,f),39,navy)+'</g>'
+}
+function frame(t){
+ const c=list.filter(s=>s.time<=t).at(-1)||list[0],id=c.id
+ const u=clamp((t-c.time)/((list[c.i+1]?.time??end)-c.time))
+ const cam=camera(c,u),scene=groupId(id)
+ let body="",hud="",note="Схема условная",cap=c.caption
+ if(scene==="field"||scene==="final"){
+ if(id==="targets"&&c.i===2){
+ const pan=smooth((u-.58)/.42)
+ cam.y+=pan*50
+ cam.width+=Math.sin(Math.PI*pan)*22
+ }
+ body=mapView(cam,field)
+ if(id==="targets"){
+ const n=Math.min(5,1+Math.floor(t*1.9))
+ if(c.i!==2||u<.6){
+ hud+=at(540,817,.75+.25*smooth(t/2),at(-459,0,1,disks(0,n===5)))+
+ strip(673,n===5?cap:"5 ВЫСТРЕЛОВ",85,543,540)+repeat(5,i=>rect(291+i*102,919,90,17,i<n?scarlet:"#9db5c8",3))
+ }
+ note="Щит увеличен · расстановка условная"
+ }else if(id==="range"||id==="measure"){
+ const z=1080/cam.width,y1=820+(-50-cam.y)*z,y2=y1+50*z
+ const p=id==="measure"?smooth(2*u):0
+ hud+=at(540,y1-65,.78,at(-459,0,1,disks(0,false)))+
+ stroke('M540 '+y1+'V'+lerp(y1,y2,p),blueInk,5)+
+ (p>0?stroke('M493 '+y1+'h94M493 '+y2+'h94',blueInk,4):'')+
+ strip(851,cap,78,id==="range"?441:243,540)
+ note="Щит увеличен · расстановка условная"
+ }else if(scene==="final"){
+ hud+=podium(id,u)
+ if(cap)hud+=strip(584,cap,53)
+ }else hud+=strip(825,cap,57)
+ }else if(scene==="ski"){
+ body=skiing(t,cam,id,u)
+ hud+=strip(337,cap,45,462,694)
+ note=id==="lap"?"Трасса · замер по рисунку Г1":"Расстановка условная"
+ }else if(scene==="down"){
+ body=lowering((t-clock("down"))/(clock("profile")-clock("down")))
+ hud+=strip(1251,cap)
+ note="Поза и профиль условны"
+ }else{
+ body=mapView(cam,'<g transform="scale(.00125)" data-person="prone">'+profile+'</g>')
+ if(id==="profile")hud+=strip(1247,cap)
+ else {
+ const x=540+(.61-cam.x)*1080/cam.width,y=820+(1.1025-cam.y)*1080/cam.width
+ const n=id==="kit"&&isA?Math.min(4,1+Math.floor(u*6)):4
+ hud+=stroke(`M${x} ${y}L581 1061H712V1100`,blueInk,3)+circle(x,y,7,blueInk)+mags(1108,n,.85)+text(456,1313,69,cap,blueInk)
+ if(id==="question")hud+=at(758,336,.7,at(-459,0,1,disks(0,false)))
+ }
+ note="Профиль условный"+(id==="profile"?"":" · магазины увеличены")
+ }
+ const title=["title","star","result"].includes(id)
+ if(!title){
+ hud+=(id==="empty"||id==="question"?board():dateTag.replace("19.03.2017","19.03.2017".slice(0,Math.min(10,1+Math.floor(t*13)))))
+ hud+=strip(1466,c.voice,Math.min(62,Math.floor(1420/c.voice.length)))+rect(79,1500,756,51,paper,6)+text(457,1536,27,note)
+ }
+ svg.innerHTML=body+hud
+}
+const playhead={t:0}
+window.__timelines={range:gsap.timeline({paused:true}).to(playhead,{t:end,duration:end,ease:"none",onUpdate:()=>frame(playhead.t)})}
 frame(0)
